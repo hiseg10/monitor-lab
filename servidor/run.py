@@ -11,6 +11,7 @@ if __package__ in (None, ""):
 
 from servidor.api.app import create_app
 from servidor.core.config import load_settings
+from servidor.core.discovery import start_discovery_responder
 from servidor.core.files import sync_shared_files
 from servidor.core.security import get_api_token
 
@@ -48,6 +49,8 @@ def main() -> None:
     get_api_token(settings)
     cluster = app.extensions["cluster"]
     shared = app.extensions["shared_files"]
+    if getattr(settings, "discovery_port", 0):
+        start_discovery_responder(settings, cluster)
     if settings.peers:
         threading.Thread(
             target=_peer_sync_loop, args=(settings, cluster, shared), daemon=True,

@@ -16,6 +16,7 @@ def test_health(tmp_path):
     resp = client.get("/health")
     assert resp.status_code == 200
     data = resp.get_json()
+    assert data["app"] == "monitor-lab"
     assert data["status"] == "online"
     assert data["version"] == "test"
 
@@ -33,6 +34,18 @@ def test_ping_registra_maquina_e_status(tmp_path):
     assert "PC02-LAB01" in status
     assert status["PC02-LAB01"]["user"] == "ALUNO"
     assert status["PC02-LAB01"]["agent_build"] == 1
+
+
+def test_ping_guarda_resultado_do_comando(tmp_path):
+    client = _app(tmp_path).test_client()
+    client.post("/ping", json={
+        "maquina": "PC01", "last_cmd": "Enviar Alerta Visual",
+        "last_result": "ok: alerta exibido", "last_cmd_at": "10:00:00",
+    })
+    status = client.get("/api/status").get_json()["PC01"]
+    assert status["last_cmd"] == "Enviar Alerta Visual"
+    assert status["last_result"] == "ok: alerta exibido"
+    assert status["last_cmd_at"] == "10:00:00"
 
 
 def test_ping_sem_maquina_da_400(tmp_path):
