@@ -1,5 +1,5 @@
 #define MyAppName "Monitor de Laboratorio"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.2.1"
 #define MyAppPublisher "Monitor Lab"
 #define MyAppExeName "MonitorServer.exe"
 
@@ -8,7 +8,7 @@ AppId={{8F3B6C1E-3D7A-4B2E-9C61-2A6F0C5E2026}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={localappdata}\Programs\MonitorLab
+DefaultDirName=C:\Local\Programs\MonitorLab
 DefaultGroupName={#MyAppName}
 DisableDirPage=no
 DisableProgramGroupPage=no
