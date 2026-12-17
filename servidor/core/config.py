@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 SERVIDOR_DIR = Path(__file__).resolve().parents[1]
 SERVER_VERSION = "0.2.0"
+
+
+def default_data_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+        return Path(base) / "MonitorLab" / "data"
+    return SERVIDOR_DIR / "data"
 
 
 def _split_env(nome: str, padrao: str = "") -> tuple[str, ...]:
@@ -54,7 +62,7 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    data_dir = Path(os.environ.get("MONITOR_DATA_DIR", str(SERVIDOR_DIR / "data")))
+    data_dir = Path(os.environ.get("MONITOR_DATA_DIR", str(default_data_dir())))
     preferidos = _split_env("MONITOR_PREFERRED_HOSTS", "PC01*") or ("PC01*",)
     peers = _split_env("MONITOR_PEERS") or _peers_from_file(data_dir)
     peer_token = os.environ.get("MONITOR_PEER_TOKEN", "").strip()

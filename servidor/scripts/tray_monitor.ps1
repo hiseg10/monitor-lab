@@ -78,12 +78,21 @@ function Get-PythonExe {
 
 function Get-ServerExe {
     foreach ($c in @(
+        (Join-Path $ServidorDir "MonitorServer.exe"),
+        (Join-Path $Root "MonitorServer.exe"),
         (Join-Path $Root "servidor\dist\MonitorServer\MonitorServer.exe"),
         (Join-Path $Root "dist\MonitorServer\MonitorServer.exe")
     )) {
         if (Test-Path -LiteralPath $c) { return (Resolve-Path -LiteralPath $c).Path }
     }
     return $null
+}
+
+function Get-DataDir {
+    if (Get-ServerExe) {
+        return (Join-Path $env:LOCALAPPDATA "MonitorLab\data")
+    }
+    return (Join-Path $ServidorDir "data")
 }
 
 function Show-Balao {
@@ -203,7 +212,7 @@ $miAuto.Add_Click({
     Atualizar
 })
 $miPasta = New-Object System.Windows.Forms.ToolStripMenuItem "Abrir pasta de dados"
-$miPasta.Add_Click({ try { $d = Join-Path $ServidorDir "data"; New-Item -ItemType Directory -Force -Path $d | Out-Null; Start-Process explorer.exe $d } catch {} })
+$miPasta.Add_Click({ try { $d = Get-DataDir; New-Item -ItemType Directory -Force -Path $d | Out-Null; Start-Process explorer.exe $d } catch {} })
 $miSair = New-Object System.Windows.Forms.ToolStripMenuItem "Sair"
 $miSair.Add_Click({
     try { $timer.Stop() } catch {}

@@ -6,7 +6,6 @@ __pycache__/
 .env
 dist/
 build/
-*.spec
 migracao/
 servidor/data/*
 !servidor/data/.gitkeep
