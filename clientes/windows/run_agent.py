@@ -1,0 +1,18 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from clientes.windows.core.config import load_config
+from clientes.windows.src.views.console import run_console
+
+
+def main() -> None:
+    run_console(load_config(), once="--once" in sys.argv[1:])
+
+
+if __name__ == "__main__":
+    main()
