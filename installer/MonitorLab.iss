@@ -1,5 +1,5 @@
 #define MyAppName "Monitor de Laboratorio"
-#define MyAppVersion "0.2.1"
+#define MyAppVersion "0.3.0"
 #define MyAppPublisher "Monitor Lab"
 #define MyAppExeName "MonitorServer.exe"
 
@@ -33,12 +33,14 @@ Name: "startupicon"; Description: "Iniciar a bandeja com o Windows"; GroupDescri
 Source: "..\dist\MonitorServer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\servidor\scripts\tray_monitor.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\servidor\scripts\tray_monitor.vbs"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "..\servidor\scripts\abrir_monitor.vbs"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\servidor\scripts\iniciar_bandeja.bat"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "..\servidor\scripts\limpar_monitor_antigo.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\scripts\tray_monitor.vbs"""; IconFilename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\scripts\tray_monitor.vbs"""; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\scripts\abrir_monitor.vbs"""; IconFilename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\scripts\abrir_monitor.vbs"""; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 Name: "{userstartup}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\scripts\tray_monitor.vbs"""; IconFilename: "{app}\{#MyAppExeName}"; Tasks: startupicon
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\scripts\tray_monitor.vbs"""; Description: "Abrir {#MyAppName} (bandeja)"; Flags: nowait postinstall skipifsilent
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\scripts\abrir_monitor.vbs"""; Description: "Abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent

@@ -3,17 +3,18 @@
     Bandeja do Windows do Monitor de Laboratorio.
 
 .DESCRIPTION
-    Mostra o estado do servidor local (verde/online, amarelo/sem resposta,
-    vermelho/offline), permite abrir o painel, iniciar/parar/reiniciar o
-    servidor e marcar "Iniciar com o Windows". Se o servidor ja estiver
-    rodando, apenas monitora.
+    Mostra o estado do servidor local (verde/online, amarelo/conflito ou sem
+    resposta, vermelho/offline), abre o painel, inicia/para/reinicia o servidor,
+    remove monitor antigo que esteja ocupando a porta e marca "Iniciar com o
+    Windows". Com -Abrir, abre o painel automaticamente (usado pelo atalho).
 #>
 [CmdletBinding()]
 param(
     [int]$Port = 0,
     [switch]$Status,
     [switch]$Instalar,
-    [switch]$Remover
+    [switch]$Remover,
+    [switch]$Abrir
 )
 
 $ErrorActionPreference = "Continue"
@@ -43,7 +44,7 @@ function Test-Porta {
     try {
         $cli = New-Object System.Net.Sockets.TcpClient
         $ar = $cli.BeginConnect("127.0.0.1", $P, $null, $null)
-        if ($ar.AsyncWaitHandle.WaitOne(500)) { return [bool]$cli.Connected }
+        if ($ar.AsyncWaitHandle.WaitOne(400)) { return [bool]$cli.Connected }
         return $false
     } catch {
         return $false
@@ -54,6 +55,11 @@ function Test-Porta {
 
 function Get-Health {
     try { return Invoke-RestMethod -Uri $HealthUrl -TimeoutSec 2 } catch { return $null }
+}
+
+function Test-Nosso {
+    param($Health)
+    return ($null -ne $Health) -and ($Health.app -eq "monitor-lab")
 }
 
 function Get-PythonExe {
@@ -99,18 +105,39 @@ function Show-Balao {
     param([string]$Texto, [string]$Tipo = "Info")
     try {
         $icone = [System.Windows.Forms.ToolTipIcon]::$Tipo
-        $notify.ShowBalloonTip(4000, "Monitor de Laboratorio", $Texto, $icone)
+        if ($script:notify) { $script:notify.ShowBalloonTip(5000, "Monitor de Laboratorio", $Texto, $icone) }
     } catch {}
+    try { Write-Host $Texto } catch {}
+}
+
+function Invoke-LimparAntigo {
+    param([switch]$Esperar)
+    $script = Join-Path $Base "limpar_monitor_antigo.ps1"
+    if (-not (Test-Path -LiteralPath $script)) {
+        Show-Balao "Script limpar_monitor_antigo.ps1 nao encontrado." "Error"
+        return
+    }
+    $args = "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
+    try {
+        if ($Esperar) {
+            Start-Process powershell -Verb RunAs -ArgumentList $args -Wait
+        } else {
+            Start-Process powershell -Verb RunAs -ArgumentList $args
+        }
+    } catch {
+        Show-Balao "Se o UAC foi cancelado, tente novamente como Administrador." "Warning"
+    }
 }
 
 function Start-Servidor {
-    if (Get-Health) { return "ja-rodando" }
-    if (Test-Porta $Port) { return "ja-rodando" }
+    $h = Get-Health
+    if (Test-Nosso $h) { return "ja-rodando" }
+    if (Test-Porta $Port) { return "porta-ocupada" }
     $exe = Get-ServerExe
     $env:MONITOR_PORT = "$Port"
     try {
         if ($exe) {
-            Start-Process -FilePath $exe -WorkingDirectory $Root -WindowStyle Hidden
+            Start-Process -FilePath $exe -WorkingDirectory $ServidorDir -WindowStyle Hidden
             return "iniciado"
         }
         $py = Get-PythonExe
@@ -129,8 +156,8 @@ function Stop-Servidor {
     }
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Where-Object {
-            $_.CommandLine -and $_.CommandLine -match 'servidor\.run' -or
-            ($_.Name -match 'MonitorServer\.exe')
+            ($_.CommandLine -and $_.CommandLine -match 'servidor\.run') -or
+            ($_.Name -eq 'MonitorServer.exe')
         } |
         ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {} }
 }
@@ -155,8 +182,10 @@ if ($Instalar) { Set-AutoInicio $true; Write-Host "[OK] Inicializacao automatica
 if ($Remover) { Set-AutoInicio $false; Write-Host "[OK] Inicializacao automatica removida."; exit 0 }
 if ($Status) {
     $h = Get-Health
-    if ($h) {
+    if (Test-Nosso $h) {
         Write-Host ("ONLINE | host={0} | papel={1} | versao={2} | maquinas={3} | peers={4}" -f $h.hostname, $h.role, $h.version, $h.machines_connected, $h.peers)
+    } elseif ($h) {
+        Write-Host ("CONFLITO | outro servidor na porta {0}: {1} v{2}" -f $Port, $h.hostname, $h.version)
     } elseif (Test-Porta $Port) {
         Write-Host ("SEM RESPOSTA | porta {0} ocupada" -f $Port)
     } else {
@@ -166,7 +195,18 @@ if ($Status) {
 }
 
 $mutex = New-Object System.Threading.Mutex($true, "Local\MonitorLabTray", [ref]$script:mutexCriado)
-if (-not $script:mutexCriado) { exit 0 }
+if (-not $script:mutexCriado) {
+    if ($Abrir) {
+        try {
+            for ($i = 0; $i -lt 20; $i++) {
+                Start-Sleep -Milliseconds 400
+                if (Test-Nosso (Get-Health)) { break }
+            }
+            if (Test-Nosso (Get-Health)) { Start-Process $PainelUrl }
+        } catch {}
+    }
+    exit 0
+}
 
 function New-Icone([System.Drawing.Color]$cor) {
     $bmp = New-Object System.Drawing.Bitmap 16, 16
@@ -188,16 +228,45 @@ $corVerde = [System.Drawing.Color]::FromArgb(34, 197, 94)
 $corAmarelo = [System.Drawing.Color]::FromArgb(234, 179, 8)
 $corVermelho = [System.Drawing.Color]::FromArgb(220, 38, 38)
 
+function Open-Painel {
+    $h = Get-Health
+    if (Test-Nosso $h) {
+        try { Start-Process $PainelUrl } catch {}
+        return
+    }
+    $versaoOutro = if ($h) { "v" + $h.version } else { "sem resposta" }
+    $resp = [System.Windows.Forms.MessageBox]::Show(
+        "A porta $Port esta ocupada pelo monitor antigo ($versaoOutro).`n`nDeseja remover o monitor antigo agora (pede Administrador) e iniciar o novo Monitor de Laboratorio?",
+        "Monitor de Laboratorio",
+        [System.Windows.Forms.MessageBoxButtons]::YesNo,
+        [System.Windows.Forms.MessageBoxIcon]::Warning
+    )
+    if ($resp -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+    Invoke-LimparAntigo -Esperar
+    Start-Sleep -Milliseconds 800
+    Start-Servidor | Out-Null
+    for ($i = 0; $i -lt 24; $i++) {
+        Start-Sleep -Milliseconds 500
+        if (Test-Nosso (Get-Health)) { break }
+    }
+    if (Test-Nosso (Get-Health)) {
+        try { Start-Process $PainelUrl } catch {}
+    } else {
+        Show-Balao "Nao foi possivel iniciar o novo servidor. Veja $env:LOCALAPPDATA\MonitorLab\data\server.log" "Error"
+    }
+}
+
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $miTitulo = New-Object System.Windows.Forms.ToolStripMenuItem "Verificando..."
 $miTitulo.Enabled = $false
 $miPainel = New-Object System.Windows.Forms.ToolStripMenuItem "Abrir painel web"
-$miPainel.Add_Click({ try { Start-Process $PainelUrl } catch {} })
+$miPainel.Add_Click({ Open-Painel })
 $miIniciar = New-Object System.Windows.Forms.ToolStripMenuItem "Iniciar servidor"
 $miIniciar.Add_Click({
     $r = Start-Servidor
     if ($r -eq "iniciado") { Show-Balao "Servidor iniciando na porta $Port..." }
     elseif ($r -eq "ja-rodando") { Show-Balao "O servidor ja estava rodando." }
+    elseif ($r -eq "porta-ocupada") { Show-Balao "Porta $Port ocupada. Use 'Remover monitor antigo (Admin)'." "Warning" }
     elseif ($r -eq "sem-python") { Show-Balao "Python nao encontrado. Defina MONITOR_PYTHON." "Warning" }
     else { Show-Balao "Falha ao iniciar o servidor." "Error" }
     Atualizar
@@ -206,6 +275,8 @@ $miParar = New-Object System.Windows.Forms.ToolStripMenuItem "Parar servidor"
 $miParar.Add_Click({ Stop-Servidor; Start-Sleep -Milliseconds 500; Atualizar })
 $miReiniciar = New-Object System.Windows.Forms.ToolStripMenuItem "Reiniciar servidor"
 $miReiniciar.Add_Click({ Stop-Servidor; Start-Sleep -Milliseconds 800; Start-Servidor | Out-Null; Atualizar })
+$miLimpar = New-Object System.Windows.Forms.ToolStripMenuItem "Remover monitor antigo (Admin)"
+$miLimpar.Add_Click({ Invoke-LimparAntigo; Start-Sleep -Seconds 2; Start-Servidor | Out-Null; Atualizar })
 $miAuto = New-Object System.Windows.Forms.ToolStripMenuItem "Iniciar com o Windows"
 $miAuto.Add_Click({
     Set-AutoInicio (-not (Test-Path -LiteralPath (Get-AtalhoStartup)))
@@ -216,7 +287,7 @@ $miPasta.Add_Click({ try { $d = Get-DataDir; New-Item -ItemType Directory -Force
 $miSair = New-Object System.Windows.Forms.ToolStripMenuItem "Sair"
 $miSair.Add_Click({
     try { $timer.Stop() } catch {}
-    try { $notify.Visible = $false; $notify.Dispose(); $menu.Dispose() } catch {}
+    try { $script:notify.Visible = $false; $script:notify.Dispose(); $menu.Dispose() } catch {}
     try { $mutex.ReleaseMutex() } catch {}
     [System.Windows.Forms.Application]::ExitThread()
 })
@@ -227,49 +298,60 @@ $miSair.Add_Click({
 [void]$menu.Items.Add($miIniciar)
 [void]$menu.Items.Add($miParar)
 [void]$menu.Items.Add($miReiniciar)
+[void]$menu.Items.Add($miLimpar)
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 [void]$menu.Items.Add($miAuto)
 [void]$menu.Items.Add($miPasta)
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 [void]$menu.Items.Add($miSair)
 
-$notify = New-Object System.Windows.Forms.NotifyIcon
-$notify.ContextMenuStrip = $menu
-$notify.Icon = New-Icone $corAmarelo
-$notify.Text = "Monitor de Laboratorio"
-$notify.Visible = $true
+$script:notify = New-Object System.Windows.Forms.NotifyIcon
+$script:notify.ContextMenuStrip = $menu
+$script:notify.Icon = New-Icone $corAmarelo
+$script:notify.Text = "Monitor de Laboratorio"
+$script:notify.Visible = $true
 
 $script:assinatura = ""
 function Atualizar {
     $h = Get-Health
-    if ($h -and $h.status -eq "online") {
+    if (Test-Nosso $h) {
         $corKey = "verde"
         $cor = $corVerde
         $statusMenu = "ONLINE | papel: $($h.role) | v$($h.version) | maquinas: $($h.machines_connected)"
         $texto = "Monitor de Laboratorio: ONLINE ($($h.role)) - $($h.machines_connected) maquinas, $($h.peers) peer(s)"
         $ok = $true
+        $conflito = $false
+    } elseif ($h) {
+        $corKey = "amarelo-conflito"
+        $cor = $corAmarelo
+        $statusMenu = "CONFLITO | monitor antigo na porta $Port (v$($h.version))"
+        $texto = "Monitor de Laboratorio: porta $Port ocupada pelo monitor antigo. Clique em Abrir painel para remover."
+        $ok = $false
+        $conflito = $true
     } elseif (Test-Porta $Port) {
         $corKey = "amarelo"
         $cor = $corAmarelo
         $statusMenu = "SEM RESPOSTA | porta $Port ocupada"
         $texto = "Monitor de Laboratorio: porta $Port ocupada, /health sem resposta"
         $ok = $false
+        $conflito = $false
     } else {
         $corKey = "vermelho"
         $cor = $corVermelho
         $statusMenu = "OFFLINE | porta $Port"
         $texto = "Monitor de Laboratorio: OFFLINE"
         $ok = $false
+        $conflito = $false
     }
     $miTitulo.Text = $statusMenu
-    $miIniciar.Enabled = -not $ok
+    $miIniciar.Enabled = -not $ok -and -not $conflito
     $miParar.Enabled = (Test-Porta $Port)
     $miReiniciar.Enabled = $true
     $miAuto.Checked = Test-Path -LiteralPath (Get-AtalhoStartup)
     if ($script:assinatura -ne $corKey) {
         $script:assinatura = $corKey
-        $notify.Icon = New-Icone $cor
-        $notify.Text = $texto
+        $script:notify.Icon = New-Icone $cor
+        $script:notify.Text = $texto
     }
 }
 
@@ -282,8 +364,17 @@ $inicio = Start-Servidor
 switch ($inicio) {
     "iniciado" { Show-Balao "Servidor iniciando na porta $Port..." }
     "ja-rodando" { Show-Balao "Servidor ja estava rodando; a bandeja so monitora." }
+    "porta-ocupada" { Show-Balao "Porta $Port ocupada pelo monitor antigo. Clique no icone > Abrir painel para remover." "Warning" }
     "sem-python" { Show-Balao "Python nao encontrado. Defina MONITOR_PYTHON." "Warning" }
     "erro" { Show-Balao "Falha ao iniciar o servidor." "Error" }
 }
 Atualizar
+if ($Abrir) {
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 500
+        $h = Get-Health
+        if ($h) { break }
+    }
+    Open-Painel
+}
 [System.Windows.Forms.Application]::Run()

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SERVIDOR_DIR = Path(__file__).resolve().parents[1]
-SERVER_VERSION = "0.2.1"
+SERVER_VERSION = "0.3.0"
 
 
 def default_data_dir() -> Path:

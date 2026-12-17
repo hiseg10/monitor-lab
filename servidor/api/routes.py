@@ -15,6 +15,7 @@ def health():
     cluster = current_app.extensions["cluster"]
     info = cluster.server_info()
     return jsonify({
+        "app": "monitor-lab",
         "status": "online",
         "hostname": info["hostname"],
         "version": settings.version,
